@@ -1,0 +1,66 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>NYRO</title>
+<style>
+:root{--a:#8b5cf6;--b:#ec4899}*{box-sizing:border-box;margin:0;padding:0;font-family:sans-serif}
+body{background:#080a14;color:#f4f4fb;padding:16px 16px 190px}
+h1{font-size:30px;background:linear-gradient(90deg,var(--a),var(--b));-webkit-background-clip:text;color:transparent}small{color:#9a9cb5}
+button,input,.f{border:0;border-radius:14px;padding:11px 14px;background:#171a2b;color:inherit;font-size:15px}
+.on,.g{background:linear-gradient(90deg,var(--a),var(--b));color:#fff}.row{display:flex;gap:8px;margin:12px 0;align-items:center}input[type=text],input[type=search]{flex:1;min-width:0}
+.t{display:flex;gap:12px;align-items:center;padding:9px;border-radius:14px;margin-bottom:6px;background:#10132299}
+.t img,.art{width:48px;height:48px;border-radius:10px;object-fit:cover;background:linear-gradient(135deg,var(--a),var(--b));flex:none}
+.n{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+footer{position:fixed;left:0;right:0;bottom:0;background:#0d1020;padding:10px 14px}footer .row{margin:6px 0;justify-content:space-between}#seek{width:100%;accent-color:var(--b)}
+.dot{width:28px;height:28px;padding:0;border-radius:50%}pre{white-space:pre-wrap;word-break:break-all;font-size:11px;color:#9a9cb5}
+</style>
+<h1>NYRO</h1><small>Beyond The Rhythm</small>
+<div class=row id=dots></div>
+<div class=row id=tabs></div>
+<div id=top></div><div id=list></div><pre id=dbg></pre>
+<footer><div class=n id=now>Nothing playing</div><input id=seek type=range value=0 max=100>
+<div class=row><button id=sh>Shuffle</button><button id=pv>⏮</button><button id=pp class=g>▶</button><button id=nx>⏭</button><button id=rp>Repeat</button></div>
+<div class=row><button id=fv>♡ Favourite</button><button id=sl>Sleep: off</button></div></footer>
+<audio id=au></audio>
+<script>
+const API='https://hashuzz-apis.vercel.app/api/',$=i=>document.getElementById(i),au=$('au');
+const load=k=>{try{return JSON.parse(localStorage.getItem(k))||[]}catch(e){return[]}},save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+let fav=load('fav'),rec=load('rec'),found=[],local=[],queue=[],cur=-1,tab='Search',shuf=false,rep=false,timer,mins=0,req=0;
+const el=(t,p,c)=>{const e=document.createElement(t);Object.assign(e,p||{});if(c)e.append(...c);return e};
+const walk=(o,f)=>{if(o&&typeof o==='object'){f(o);Object.values(o).forEach(v=>walk(v,f))}};
+const pick=(o,k)=>{for(const x of k)if(typeof o[x]==='string'&&o[x])return o[x];return''};
+function parse(j){const r=[];walk(j,o=>{const title=pick(o,['title','name','song']),url=pick(o,['url','link','song_url','permalink']);
+ if(title&&/^https?:/.test(url))r.push({title,url,artist:pick(o,['artist','uploader','author','subtitle']),img:pick(o,['image','thumbnail','cover','artwork','img'])})});return r}
+function stream(j){const all=[];walk(j,o=>Object.entries(o).forEach(([k,v])=>{if(typeof v==='string'&&/^https?:/.test(v)&&!/\.(jpe?g|png|webp)(\?|$)/i.test(v))all.push([k,v])}));
+ const hit=all.find(x=>/\.(mp3|m4a|aac|ogg|m3u8)(\?|$)/i.test(x[1]))||all.find(x=>/download|stream|audio|mp3|dl/i.test(x[0]));return hit&&hit[1]}
+async function get(p){const r=await fetch(API+p);if(!r.ok)throw Error('Server error '+r.status);return r.json()}
+async function play(i){const t=queue[i];if(!t)return;cur=i;const id=++req;au.pause();au.removeAttribute('src');$('now').textContent='Loading '+t.title;$('dbg').textContent='';
+ try{let src=t.src;if(!src){const j=await get('audiomack?url='+encodeURIComponent(t.url));if(id!==req)return;src=stream(j);if(!src){$('dbg').textContent=JSON.stringify(j).slice(0,600);throw Error('No audio link in reply')}}
+ au.src=src;await au.play();$('now').textContent=t.title+(t.artist?' • '+t.artist:'');
+ if(t.url){rec=[t,...rec.filter(x=>x.url!==t.url)].slice(0,30);save('rec',rec)}
+ if('mediaSession'in navigator)navigator.mediaSession.metadata=new MediaMetadata({title:t.title,artist:t.artist});mark()}
+ catch(e){if(id===req)$('now').textContent='Cannot play: '+e.message}}
+function step(d){if(!queue.length)return;play(shuf&&queue.length>1?(cur+1+Math.floor(Math.random()*(queue.length-1)))%queue.length:(cur+d+queue.length)%queue.length)}
+function mark(){const t=queue[cur];$('fv').textContent=t&&fav.some(x=>x.url===t.url)?'♥ Saved':'♡ Favourite'}
+function rows(a){$('list').replaceChildren(...(a.length?a.map((t,i)=>el('div',{className:'t',onclick:()=>{queue=a.slice();play(i)}},[t.img?el('img',{src:t.img}):el('div',{className:'art'}),el('div',{className:'n'},[el('div',{className:'n',textContent:t.title}),el('small',{textContent:t.artist||''})])])):[el('small',{textContent:'Nothing here yet'})]))}
+async function search(q){if(!q.trim())return;$('list').textContent='Searching…';$('dbg').textContent='';
+ try{if(/^https?:\/\/.*audiomack\.com/.test(q)){queue=[{title:'Audiomack link',url:q}];$('list').textContent='';return play(0)}
+ const j=await get('audiomack-search?q='+encodeURIComponent(q));found=parse(j);if(!found.length)$('dbg').textContent=JSON.stringify(j).slice(0,600);if(tab==='Search')rows(found)}
+ catch(e){$('list').textContent='Search failed: '+e.message+'. Check your internet; if it works in a browser, the API may be blocking apps (CORS).'}}
+async function scan(){$('list').textContent='Scanning…';
+ try{const r=await Capacitor.Plugins.Music.scan();local=r.songs.map(x=>({title:x.title,artist:x.artist,src:Capacitor.convertFileSrc(x.uri)}));if(tab==='My Phone')rows(local)}
+ catch(e){$('list').textContent=e.message}}
+function show(n){tab=n;[...$('tabs').children].forEach(b=>b.className=b.textContent===n?'on':'');const top=$('top');top.replaceChildren();
+ if(n==='Search'){const i=el('input',{type:'search',placeholder:'Song, artist or Audiomack link',onkeydown:e=>{if(e.key==='Enter')search(i.value)}});
+  top.append(el('div',{className:'row'},[i,el('button',{className:'g',textContent:'Go',onclick:()=>search(i.value)})]),el('div',{className:'row'},['Sinhala','Lofi','Afrobeats','Chill'].map(m=>el('button',{textContent:m,onclick:()=>{i.value=m;search(m)}}))));rows(found)}
+ else if(n==='My Phone'){top.append(el('div',{className:'row'},[el('button',{className:'g',textContent:'Rescan music',onclick:scan})]));rows(local);if(!local.length)scan()}
+ else rows(n==='Favourites'?fav:rec)}
+['Search','My Phone','Favourites','Recent'].forEach(n=>$('tabs').append(el('button',{textContent:n,onclick:()=>show(n)})));
+const theme=c=>{document.documentElement.style.setProperty('--a',c[0]);document.documentElement.style.setProperty('--b',c[1]);save('theme',c)};
+[['#8b5cf6','#ec4899'],['#06b6d4','#3b82f6'],['#22c55e','#14b8a6'],['#f97316','#ef4444'],['#eab308','#f43f5e']].forEach(c=>$('dots').append(el('button',{className:'dot',style:'background:linear-gradient(135deg,'+c+')',onclick:()=>theme(c)})));
+if(load('theme').length)theme(load('theme'));
+$('pp').onclick=()=>{if(au.src)au.paused?au.play():au.pause()};$('nx').onclick=()=>step(1);$('pv').onclick=()=>step(-1);
+au.onplay=()=>$('pp').textContent='⏸';au.onpause=()=>$('pp').textContent='▶';au.onended=()=>rep?play(cur):step(1);
+au.ontimeupdate=()=>{if(au.duration)$('seek').value=au.currentTime/au.duration*100};$('seek').oninput=e=>{if(au.duration)au.currentTime=au.duration*e.target.value/100};
+$('sh').onclick=()=>{shuf=!shuf;$('sh').className=shuf?'on':''};$('rp').onclick=()=>{rep=!rep;$('rp').className=rep?'on':''};
+$('fv').onclick=()=>{const t=queue[cur];if(!t||!t.url)return;fav=fav.some(x=>x.url===t.url)?fav.filter(x=>x.url!==t.url):[t,...fav];save('fav',fav);mark();if(tab==='Favourites')rows(fav)};
+$('sl').onclick=()=>{mins=mins>=60?0:mins+15;clearTimeout(timer);if(mins)timer=setTimeout(()=>{au.pause();mins=0;$('sl').textContent='Sleep: off'},mins*6e4);$('sl').textContent='Sleep: '+(mins?mins+' min':'off')};
+show('My Phone');
+</script>
